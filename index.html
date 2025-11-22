@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>我的电影收藏库</title>
+    <link rel="stylesheet" href="style.css">
+    <!-- 先加载 Supabase 库（使用多个备用 CDN 以防被阻止） -->
+    <script>
+        // 尝试加载 Supabase，使用多个备用 CDN
+        (function() {
+            const cdnSources = [
+                'https://unpkg.com/@supabase/supabase-js@2',
+                'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2',
+                'https://cdn.skypack.dev/@supabase/supabase-js@2',
+                'https://esm.sh/@supabase/supabase-js@2'
+            ];
+            
+            let currentIndex = 0;
+            
+            function tryLoadCDN(index) {
+                if (index >= cdnSources.length) {
+                    console.error('所有 CDN 都无法加载 Supabase 库');
+                    document.getElementById('movie-list').innerHTML = 
+                        '<div class="error">' +
+                        '<h3>⚠️ 无法加载 Supabase 库</h3>' +
+                        '<p>浏览器的跟踪防护可能阻止了 CDN 加载。</p>' +
+                        '<p><strong>解决方案：</strong></p>' +
+                        '<ol style="text-align: left; display: inline-block;">' +
+                        '<li>在浏览器地址栏右侧点击锁图标或信息图标</li>' +
+                        '<li>将"跟踪防护"或"增强跟踪防护"设置为"关闭"或"标准"</li>' +
+                        '<li>刷新页面重试</li>' +
+                        '</ol>' +
+                        '</div>';
+                    return;
+                }
+                
+                const script = document.createElement('script');
+                script.src = cdnSources[index];
+                script.onload = function() {
+                    console.log('✅ Supabase 库加载成功，来源:', cdnSources[index]);
+                };
+                script.onerror = function() {
+                    console.warn('CDN 加载失败:', cdnSources[index], '，尝试下一个...');
+                    currentIndex++;
+                    tryLoadCDN(currentIndex);
+                };
+                document.head.appendChild(script);
+            }
+            
+            tryLoadCDN(0);
+        })();
+    </script>
+    <!-- 然后加载我们的 app.js -->
+    <script src="app.js"></script>
+</head>
+<body>
+    <header>
+        <h1>🎬 我的电影收藏</h1>
+        <nav>
+            <a href="index.html">首页</a>
+            <a href="genres.html">管理类型</a>
+        </nav>
+    </header>
+
+    <main>
+        <h2>所有电影</h2>
+        <div id="movie-list" class="movie-grid">
+            <div class="loading">加载电影列表中...</div>
+        </div>
+    </main>
+
+    <script>
+        // 检查 Supabase 是否初始化成功
+        function checkSupabase() {
+            if (!window.supabase || typeof window.supabase.from !== 'function') {
+                console.error('Supabase 未正确初始化');
+                document.getElementById('movie-list').innerHTML = 
+                    '<div class="error">Supabase 初始化失败，请检查控制台错误</div>';
+                return false;
+            }
+            return true;
+        }
+
+        // 获取电影列表
+        async function fetchMovies() {
+            // 先检查 Supabase 是否可用
+            if (!checkSupabase()) {
+                return;
+            }
+
+            try {
+                console.log('开始获取电影数据...');
+                
+                const { data, error } = await window.supabase
+                    .from('movies')
+                    .select('*')
+                    .order('created_at', { ascending: false });
+
+                if (error) {
+                    console.error('获取电影错误:', error);
+                    document.getElementById('movie-list').innerHTML = 
+                        '<div class="error">加载电影失败: ' + error.message + '</div>';
+                    return;
+                }
+
+                console.log('获取到的电影数据:', data);
+                displayMovies(data);
+                
+            } catch (err) {
+                console.error('捕获到错误:', err);
+                document.getElementById('movie-list').innerHTML = 
+                    '<div class="error">发生未知错误: ' + err.message + '</div>';
+            }
+        }
+
+        // 显示电影列表
+        function displayMovies(movies) {
+            const movieListContainer = document.getElementById('movie-list');
+            
+            if (!movies || movies.length === 0) {
+                movieListContainer.innerHTML = '<p>暂无电影，请先添加电影数据</p>';
+                return;
+            }
+
+            let moviesHTML = '';
+            movies.forEach(movie => {
+                moviesHTML += `
+                    <div class="movie-card">
+                        <img src="${movie.poster_url}" alt="${movie.title}" 
+                             onerror="this.onerror=null; this.src='data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMzAwIiBoZWlnaHQ9IjQ1MCIgdmlld0JveD0iMCAwIDMwMCA0NTAiIGZpbGw9Im5vbmUiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+CjxyZWN0IHdpZHRoPSIzMDAiIGhlaWdodD0iNDUwIiBmaWxsPSIjMDA3YmZmIi8+Cjx0ZXh0IHg9IjUwJSIgeT0iNTAlIiBkb21pbmFudC1iYXNlbGluZT0ibWlkZGxlIiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBmaWxsPSJ3aGl0ZSIgZm9udC1mYW1pbHk9IkFyaWFsLCBzYW5zLXNlcmlmIiBmb250LXNpemU9IjE2Ij7lm77moIfnmoTlpLTlg488L3RleHQ+Cjwvc3ZnPgo=';">
+                        <h3><a href="movie.html?id=${movie.id}">${movie.title} (${movie.release_year})</a></h3>
+                    </div>
+                `;
+            });
+
+            movieListContainer.innerHTML = moviesHTML;
+        }
+
+        // 等待 Supabase 初始化完成
+        function waitForSupabase(maxAttempts = 100, attempt = 0) {
+            if (window.supabase && typeof window.supabase.from === 'function') {
+                console.log('Supabase 已就绪，开始获取电影...');
+                fetchMovies();
+                return;
+            }
+            
+            if (attempt >= maxAttempts) {
+                console.error('等待 Supabase 初始化超时（已尝试 ' + attempt + ' 次）');
+                
+                // 详细诊断问题
+                let errorMessage = '<div class="error">';
+                errorMessage += '<h3>⚠️ Supabase 初始化失败</h3>';
+                
+                if (typeof supabase === 'undefined') {
+                    errorMessage += '<p><strong>问题：</strong>Supabase 库未加载</p>';
+                    errorMessage += '<p>浏览器的跟踪防护可能阻止了 CDN 加载。</p>';
+                } else if (!window.supabase) {
+                    errorMessage += '<p><strong>问题：</strong>Supabase 客户端未初始化</p>';
+                    errorMessage += '<p>可能是 app.js 中的配置检查失败，或跟踪防护阻止了存储访问。</p>';
+                } else {
+                    errorMessage += '<p><strong>问题：</strong>Supabase 客户端初始化不完整</p>';
+                }
+                
+                errorMessage += '<p><strong>解决方案：</strong></p>';
+                errorMessage += '<ol style="text-align: left; display: inline-block;">';
+                errorMessage += '<li>在浏览器地址栏右侧点击锁图标 🔒 或信息图标 ℹ️</li>';
+                errorMessage += '<li>找到"跟踪防护"或"增强跟踪防护"设置</li>';
+                errorMessage += '<li>将其设置为"关闭"或"标准"</li>';
+                errorMessage += '<li>刷新页面重试</li>';
+                errorMessage += '</ol>';
+                errorMessage += '<p style="margin-top: 20px;"><small>或者尝试使用其他浏览器（如 Chrome、Firefox）</small></p>';
+                errorMessage += '<p style="margin-top: 10px;"><small>请检查浏览器控制台（F12）获取更多错误信息</small></p>';
+                errorMessage += '</div>';
+                
+                document.getElementById('movie-list').innerHTML = errorMessage;
+                return;
+            }
+            
+            // 每 100ms 检查一次
+            setTimeout(() => {
+                waitForSupabase(maxAttempts, attempt + 1);
+            }, 100);
+        }
+
+        // 页面加载完成后执行
+        document.addEventListener('DOMContentLoaded', function() {
+            console.log('页面加载完成，等待 Supabase 初始化...');
+            waitForSupabase();
+        });
+    </script>
+</body>
+</html>

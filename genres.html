@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>管理类型 - 我的电影收藏库</title>
+    <link rel="stylesheet" href="style.css">
+    <!-- 先加载 Supabase 库（使用多个备用 CDN 以防被阻止） -->
+    <script>
+        // 尝试加载 Supabase，使用多个备用 CDN
+        (function() {
+            const cdnSources = [
+                'https://unpkg.com/@supabase/supabase-js@2',
+                'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2',
+                'https://cdn.skypack.dev/@supabase/supabase-js@2',
+                'https://esm.sh/@supabase/supabase-js@2'
+            ];
+            
+            let currentIndex = 0;
+            
+            function tryLoadCDN(index) {
+                if (index >= cdnSources.length) {
+                    console.error('所有 CDN 都无法加载 Supabase 库');
+                    document.getElementById('genres-container').innerHTML = 
+                        '<div class="error">' +
+                        '<h3>⚠️ 无法加载 Supabase 库</h3>' +
+                        '<p>浏览器的跟踪防护可能阻止了 CDN 加载。</p>' +
+                        '<p><strong>解决方案：</strong></p>' +
+                        '<ol style="text-align: left; display: inline-block;">' +
+                        '<li>在浏览器地址栏右侧点击锁图标或信息图标</li>' +
+                        '<li>将"跟踪防护"或"增强跟踪防护"设置为"关闭"或"标准"</li>' +
+                        '<li>刷新页面重试</li>' +
+                        '</ol>' +
+                        '</div>';
+                    return;
+                }
+                
+                const script = document.createElement('script');
+                script.src = cdnSources[index];
+                script.onload = function() {
+                    console.log('✅ Supabase 库加载成功，来源:', cdnSources[index]);
+                };
+                script.onerror = function() {
+                    console.warn('CDN 加载失败:', cdnSources[index], '，尝试下一个...');
+                    currentIndex++;
+                    tryLoadCDN(currentIndex);
+                };
+                document.head.appendChild(script);
+            }
+            
+            tryLoadCDN(0);
+        })();
+    </script>
+    <!-- 加载共享的 Supabase 初始化脚本 -->
+    <script src="app.js"></script>
+</head>
+<body>
+    <header>
+        <h1>🎬 管理电影类型</h1>
+        <nav>
+            <a href="index.html">返回首页</a>
+            <a href="genres.html">管理类型</a>
+        </nav>
+    </header>
+
+    <main>
+        <!-- 添加新类型表单 -->
+        <section id="add-genre">
+            <h2>添加新类型</h2>
+            <form id="genre-form">
+                <div class="form-group">
+                    <label for="genre-name">类型名称:</label>
+                    <input type="text" id="genre-name" name="genre-name" placeholder="请输入电影类型名称，如：悬疑、爱情..." required>
+                </div>
+                <button type="submit">添加类型</button>
+            </form>
+        </section>
+
+        <!-- 现有类型列表 -->
+        <section id="genres-list">
+            <h2>现有类型</h2>
+            <div id="genres-container" class="loading">
+                加载类型列表中...
+            </div>
+        </section>
+    </main>
+
+    <script>
+        // 等待 Supabase 客户端初始化完成（使用 app.js 中的共享客户端）
+        function waitForSupabase(maxAttempts = 100, attempt = 0) {
+            if (window.supabase && typeof window.supabase.from === 'function') {
+                console.log('✅ Supabase 客户端已就绪，开始获取类型数据...');
+                fetchGenres();
+                return;
+            }
+            
+            if (attempt >= maxAttempts) {
+                console.error('等待 Supabase 初始化超时（已尝试 ' + attempt + ' 次）');
+                
+                let errorMessage = '<div class="error">';
+                errorMessage += '<h3>⚠️ Supabase 初始化失败</h3>';
+                
+                if (typeof supabase === 'undefined') {
+                    errorMessage += '<p><strong>问题：</strong>Supabase 库未加载</p>';
+                    errorMessage += '<p>浏览器的跟踪防护可能阻止了 CDN 加载。</p>';
+                } else if (!window.supabase) {
+                    errorMessage += '<p><strong>问题：</strong>Supabase 客户端未初始化</p>';
+                    errorMessage += '<p>可能是 app.js 中的配置检查失败，或跟踪防护阻止了存储访问。</p>';
+                } else {
+                    errorMessage += '<p><strong>问题：</strong>Supabase 客户端初始化不完整</p>';
+                }
+                
+                errorMessage += '<p><strong>解决方案：</strong></p>';
+                errorMessage += '<ol style="text-align: left; display: inline-block;">';
+                errorMessage += '<li>在浏览器地址栏右侧点击锁图标 🔒 或信息图标 ℹ️</li>';
+                errorMessage += '<li>找到"跟踪防护"或"增强跟踪防护"设置</li>';
+                errorMessage += '<li>将其设置为"关闭"或"标准"</li>';
+                errorMessage += '<li>刷新页面重试</li>';
+                errorMessage += '</ol>';
+                errorMessage += '<p style="margin-top: 20px;"><small>或者尝试使用其他浏览器（如 Chrome、Firefox）</small></p>';
+                errorMessage += '<p style="margin-top: 10px;"><small>请检查浏览器控制台（F12）获取更多错误信息</small></p>';
+                errorMessage += '</div>';
+                
+                document.getElementById('genres-container').innerHTML = errorMessage;
+                return;
+            }
+            
+            // 每 100ms 检查一次
+            setTimeout(() => {
+                waitForSupabase(maxAttempts, attempt + 1);
+            }, 100);
+        }
+
+        // 获取所有类型
+        async function fetchGenres() {
+            if (!window.supabase) {
+                document.getElementById('genres-container').innerHTML = 
+                    '<div class="error">数据库连接失败，请检查网络</div>';
+                return;
+            }
+
+            try {
+                console.log('开始获取类型数据...');
+                
+                const { data: genres, error } = await window.supabase
+                    .from('genres')
+                    .select('*')
+                    .order('name', { ascending: true });
+
+                if (error) {
+                    console.error('获取类型错误:', error);
+                    document.getElementById('genres-container').innerHTML = 
+                        '<div class="error">加载类型列表失败: ' + error.message + '</div>';
+                    return;
+                }
+
+                console.log('获取到的类型数据:', genres);
+                displayGenres(genres);
+                
+            } catch (err) {
+                console.error('捕获到错误:', err);
+                document.getElementById('genres-container').innerHTML = 
+                    '<div class="error">发生未知错误: ' + err.message + '</div>';
+            }
+        }
+
+        // 显示类型列表
+        function displayGenres(genres) {
+            const genresContainer = document.getElementById('genres-container');
+            
+            if (!genres || genres.length === 0) {
+                genresContainer.innerHTML = '<p>暂无类型，请添加第一个电影类型。</p>';
+                return;
+            }
+
+            let genresHTML = '<div class="genre-list">';
+            genres.forEach(genre => {
+                genresHTML += `
+                    <div class="genre-item">
+                        ${genre.name}
+                    </div>
+                `;
+            });
+            genresHTML += '</div>';
+
+            genresContainer.innerHTML = genresHTML;
+        }
+
+        // 添加新类型
+        async function addGenre(event) {
+            event.preventDefault();
+            
+            if (!window.supabase) {
+                alert('数据库连接失败，请刷新页面重试');
+                return;
+            }
+
+            const genreNameInput = document.getElementById('genre-name');
+            const genreName = genreNameInput.value.trim();
+
+            if (!genreName) {
+                alert('请输入类型名称！');
+                return;
+            }
+
+            try {
+                console.log('正在添加类型:', genreName);
+                
+                const { data, error } = await window.supabase
+                    .from('genres')
+                    .insert([
+                        { name: genreName }
+                    ]);
+
+                if (error) {
+                    console.error('添加类型错误:', error);
+                    if (error.code === '23505') { // 唯一约束违反
+                        alert('该类型已存在！');
+                    } else {
+                        alert('添加类型失败，请重试！错误: ' + error.message);
+                    }
+                    return;
+                }
+
+                // 添加成功
+                console.log('类型添加成功:', data);
+                alert('类型添加成功！');
+                genreNameInput.value = ''; // 清空输入框
+                
+                // 重新加载类型列表
+                fetchGenres();
+                
+            } catch (err) {
+                console.error('错误:', err);
+                alert('添加类型失败，请重试！');
+            }
+        }
+
+        // 页面加载完成后执行
+        document.addEventListener('DOMContentLoaded', function() {
+            console.log('类型页面加载完成，等待 Supabase 初始化...');
+            
+            // 绑定表单提交事件
+            document.getElementById('genre-form').addEventListener('submit', addGenre);
+            
+            // 等待 Supabase 初始化完成后再获取数据
+            waitForSupabase();
+        });
+    </script>
+</body>
+</html>

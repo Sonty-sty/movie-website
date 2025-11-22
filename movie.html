@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>电影详情 - 我的电影收藏库</title>
+    <link rel="stylesheet" href="style.css">
+    <!-- 先加载 Supabase 库（使用多个备用 CDN 以防被阻止） -->
+    <script>
+        // 尝试加载 Supabase，使用多个备用 CDN
+        (function() {
+            const cdnSources = [
+                'https://unpkg.com/@supabase/supabase-js@2',
+                'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2',
+                'https://cdn.skypack.dev/@supabase/supabase-js@2',
+                'https://esm.sh/@supabase/supabase-js@2'
+            ];
+            
+            let currentIndex = 0;
+            
+            function tryLoadCDN(index) {
+                if (index >= cdnSources.length) {
+                    console.error('所有 CDN 都无法加载 Supabase 库');
+                    document.getElementById('movie-info').innerHTML = 
+                        '<div class="error">' +
+                        '<h3>⚠️ 无法加载 Supabase 库</h3>' +
+                        '<p>浏览器的跟踪防护可能阻止了 CDN 加载。</p>' +
+                        '<p><strong>解决方案：</strong></p>' +
+                        '<ol style="text-align: left; display: inline-block;">' +
+                        '<li>在浏览器地址栏右侧点击锁图标或信息图标</li>' +
+                        '<li>将"跟踪防护"或"增强跟踪防护"设置为"关闭"或"标准"</li>' +
+                        '<li>刷新页面重试</li>' +
+                        '</ol>' +
+                        '</div>';
+                    return;
+                }
+                
+                const script = document.createElement('script');
+                script.src = cdnSources[index];
+                script.onload = function() {
+                    console.log('✅ Supabase 库加载成功，来源:', cdnSources[index]);
+                };
+                script.onerror = function() {
+                    console.warn('CDN 加载失败:', cdnSources[index], '，尝试下一个...');
+                    currentIndex++;
+                    tryLoadCDN(currentIndex);
+                };
+                document.head.appendChild(script);
+            }
+            
+            tryLoadCDN(0);
+        })();
+    </script>
+    <script src="app.js"></script>
+</head>
+<body>
+    <header>
+        <h1>🎬 电影详情</h1>
+        <nav>
+            <a href="index.html">返回首页</a>
+            <a href="genres.html">管理类型</a>
+        </nav>
+    </header>
+
+    <main>
+        <!-- 电影信息区域 -->
+        <section id="movie-details">
+            <h2>电影信息</h2>
+            <div id="movie-info" class="loading">
+                加载电影信息中...
+            </div>
+        </section>
+
+        <!-- 评论列表区域 -->
+        <section id="reviews-section">
+            <h2>用户评论</h2>
+            <div id="reviews-list">
+                <p>暂无评论</p>
+            </div>
+        </section>
+
+        <!-- 添加评论表单 -->
+        <section id="add-review">
+            <h2>添加评论</h2>
+            <form id="review-form">
+                <div class="form-group">
+                    <label for="rating">评分 (1-5分):</label>
+                    <input type="number" id="rating" name="rating" min="1" max="5" required>
+                </div>
+                <div class="form-group">
+                    <label for="comment">评论内容:</label>
+                    <textarea id="comment" name="comment" rows="4" placeholder="写下你的观后感..." required></textarea>
+                </div>
+                <button type="submit">提交评论</button>
+            </form>
+        </section>
+    </main>
+
+    <script>
+        // 生成 SVG 占位符图片（避免外部请求失败）
+        function createPlaceholderImage(width = 300, height = 450, text = '海报加载失败') {
+            const svg = `
+                <svg width="${width}" height="${height}" xmlns="http://www.w3.org/2000/svg">
+                    <rect width="100%" height="100%" fill="#007bff"/>
+                    <text x="50%" y="50%" font-family="Arial, sans-serif" font-size="16" fill="#ffffff" 
+                          text-anchor="middle" dominant-baseline="middle">${text}</text>
+                </svg>
+            `.trim();
+            return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+        }
+
+        // 获取电影ID从URL参数
+        function getMovieIdFromURL() {
+            const urlParams = new URLSearchParams(window.location.search);
+            const movieId = urlParams.get('id');
+            
+            if (!movieId) {
+                alert('未找到电影ID！');
+                window.location.href = 'index.html';
+                return null;
+            }
+            return movieId;
+        }
+
+        // 获取电影详情
+        async function fetchMovieDetails(movieId) {
+            try {
+                const { data: movie, error } = await window.supabase
+                    .from('movies')
+                    .select('*')
+                    .eq('id', movieId)
+                    .single();
+
+                if (error) {
+                    console.error('获取电影详情错误:', error);
+                    document.getElementById('movie-info').innerHTML = '<div class="error">加载电影信息失败，请稍后重试</div>';
+                    return;
+                }
+
+                if (movie) {
+                    displayMovieDetails(movie);
+                }
+            } catch (err) {
+                console.error('错误:', err);
+                document.getElementById('movie-info').innerHTML = '<div class="error">发生错误，请刷新页面重试</div>';
+            }
+        }
+
+        // 显示电影详情
+        function displayMovieDetails(movie) {
+            const movieInfoContainer = document.getElementById('movie-info');
+            const placeholderImage = createPlaceholderImage(300, 450, '海报加载失败');
+            
+            movieInfoContainer.innerHTML = `
+                <div class="movie-detail-card">
+                    <img src="${movie.poster_url}" alt="${movie.title}" onerror="this.src='${placeholderImage}'">
+                    <div class="movie-info">
+                        <h3>${movie.title} (${movie.release_year})</h3>
+                        <p><strong>简介:</strong> ${movie.description}</p>
+                        <p><strong>添加时间:</strong> ${new Date(movie.created_at).toLocaleDateString('zh-CN')}</p>
+                    </div>
+                </div>
+            `;
+        }
+
+        // 获取电影评论
+        async function fetchMovieReviews(movieId) {
+            try {
+                const { data: reviews, error } = await window.supabase
+                    .from('reviews')
+                    .select('*')
+                    .eq('movie_id', movieId)
+                    .order('created_at', { ascending: false });
+
+                if (error) {
+                    console.error('获取评论错误:', error);
+                    return;
+                }
+
+                displayReviews(reviews);
+            } catch (err) {
+                console.error('错误:', err);
+            }
+        }
+
+        // 显示评论列表
+        function displayReviews(reviews) {
+            const reviewsListContainer = document.getElementById('reviews-list');
+            
+            if (!reviews || reviews.length === 0) {
+                reviewsListContainer.innerHTML = '<p>暂无评论，快来发表第一条评论吧！</p>';
+                return;
+            }
+
+            let reviewsHTML = '';
+            reviews.forEach(review => {
+                const date = new Date(review.created_at).toLocaleDateString('zh-CN');
+                reviewsHTML += `
+                    <div class="review-item">
+                        <div class="review-header">
+                            <span class="rating">⭐ ${review.rating}/5</span>
+                            <span class="review-date">${date}</span>
+                        </div>
+                        <p class="review-comment">${review.comment}</p>
+                    </div>
+                `;
+            });
+
+            reviewsListContainer.innerHTML = reviewsHTML;
+        }
+
+        // 提交新评论
+        async function submitReview(event) {
+            event.preventDefault();
+            
+            const movieId = getMovieIdFromURL();
+            if (!movieId) return;
+
+            const rating = document.getElementById('rating').value;
+            const comment = document.getElementById('comment').value;
+
+            // 表单验证
+            if (rating < 1 || rating > 5) {
+                alert('评分必须在1-5之间！');
+                return;
+            }
+
+            if (!comment.trim()) {
+                alert('请输入评论内容！');
+                return;
+            }
+
+            try {
+                const { data, error } = await window.supabase
+                    .from('reviews')
+                    .insert([
+                        {
+                            movie_id: movieId,
+                            rating: parseInt(rating),
+                            comment: comment.trim()
+                        }
+                    ]);
+
+                if (error) {
+                    console.error('提交评论错误:', error);
+                    alert('提交评论失败，请重试！');
+                    return;
+                }
+
+                // 提交成功
+                alert('评论提交成功！');
+                document.getElementById('review-form').reset();
+                
+                // 重新加载评论列表
+                fetchMovieReviews(movieId);
+                
+            } catch (err) {
+                console.error('错误:', err);
+                alert('提交评论失败，请重试！');
+            }
+        }
+
+        // 等待 Supabase 初始化完成
+        function waitForSupabase(maxAttempts = 100, attempt = 0) {
+            if (window.supabase && typeof window.supabase.from === 'function') {
+                console.log('Supabase 已就绪，开始获取电影详情...');
+                const movieId = getMovieIdFromURL();
+                if (movieId) {
+                    fetchMovieDetails(movieId);
+                    fetchMovieReviews(movieId);
+                }
+                return;
+            }
+            
+            if (attempt >= maxAttempts) {
+                console.error('等待 Supabase 初始化超时');
+                // 检查是否是 CDN 加载问题
+                if (typeof supabase === 'undefined') {
+                    document.getElementById('movie-info').innerHTML = 
+                        '<div class="error">' +
+                        '<h3>⚠️ Supabase 库加载失败</h3>' +
+                        '<p>浏览器的跟踪防护可能阻止了 CDN 加载。</p>' +
+                        '<p><strong>解决方案：</strong></p>' +
+                        '<ol style="text-align: left; display: inline-block;">' +
+                        '<li>在浏览器地址栏右侧点击锁图标 🔒 或信息图标 ℹ️</li>' +
+                        '<li>找到"跟踪防护"或"增强跟踪防护"设置</li>' +
+                        '<li>将其设置为"关闭"或"标准"</li>' +
+                        '<li>刷新页面重试</li>' +
+                        '</ol>' +
+                        '<p style="margin-top: 20px;"><small>或者尝试使用其他浏览器（如 Chrome、Firefox）</small></p>' +
+                        '</div>';
+                } else {
+                    document.getElementById('movie-info').innerHTML = 
+                        '<div class="error">Supabase 初始化超时，请刷新页面重试</div>';
+                }
+                return;
+            }
+            
+            // 每 100ms 检查一次
+            setTimeout(() => {
+                waitForSupabase(maxAttempts, attempt + 1);
+            }, 100);
+        }
+
+        // 页面加载完成后执行
+        document.addEventListener('DOMContentLoaded', () => {
+            console.log('页面加载完成，等待 Supabase 初始化...');
+            
+            // 绑定表单提交事件
+            document.getElementById('review-form').addEventListener('submit', submitReview);
+            
+            // 等待 Supabase 初始化完成后再获取数据
+            waitForSupabase();
+        });
+    </script>
+</body>
+</html>
